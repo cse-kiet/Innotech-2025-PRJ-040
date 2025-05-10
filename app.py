@@ -13,15 +13,19 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from io import BytesIO
 import hashlib
 import logging
 from datetime import datetime
+import platform
 
 # Setup logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('server.log'),
+        logging.StreamHandler()
+    ]
 )
 logger = logging.getLogger(__name__)
 
@@ -41,17 +45,17 @@ config = {
     'scroll_sensitivity': 1.0,
     'double_click_time': 300,
     'theme': 'dark',
-    'enable_haptic_feedback': True,
     'enable_visual_feedback': True,
     'video_quality': 80,
     'max_fps': 30,
-    'enable_encryption': False,
-    'keyboard_layout': 'qwerty',
-    'auth_enabled': False,
-    'auth_password': hashlib.sha256(os.urandom(32)).hexdigest()[:12],
+    'auth_enabled': True,
+    'auth_password': 'admin123',  # Default password
     'pairing_code': hashlib.sha256(os.urandom(32)).hexdigest()[:6],
     'pairing_code_expiry': time.time() + 3600  # 1 hour expiry
 }
+
+# Track authenticated clients
+authenticated_clients = set()
 
 def get_local_ip():
     try:
@@ -99,37 +103,26 @@ def generate_frames():
                     cv2.line(frame, (scaled_x-10, scaled_y), (scaled_x+10, scaled_y), (0, 0, 255), 2)
                     cv2.line(frame, (scaled_x, scaled_y-10), (scaled_x, scaled_y+10), (0, 0, 255), 2)
                 
-                # Dynamic quality adjustment
-                quality = config['video_quality']
+                # Encode frame
                 _, buffer = cv2.imencode('.jpg', frame, [
-                    cv2.IMWRITE_JPEG_QUALITY, quality,
-                    cv2.IMWRITE_JPEG_OPTIMIZE, 1,
-                    cv2.IMWRITE_JPEG_PROGRESSIVE, 1
+                    cv2.IMWRITE_JPEG_QUALITY, config['video_quality'],
+                    cv2.IMWRITE_JPEG_OPTIMIZE, 1
                 ])
                 
-                if config['enable_encryption']:
-                    payload = {
-                        'image': base64.b64encode(buffer).decode('utf-8'),
-                        'quality': quality,
-                        'timestamp': time.time()
-                    }
-                    payload_str = json.dumps(payload)
-                    encrypted = base64.b64encode(payload_str.encode('utf-8')).decode('utf-8')
-                    socketio.emit('screen_frame_encrypted', encrypted)
-                else:
-                    socketio.emit('screen_frame', {
-                        'image': base64.b64encode(buffer).decode('utf-8'),
-                        'quality': quality,
-                        'timestamp': time.time()
-                    })
+                payload = {
+                    'image': base64.b64encode(buffer).decode('utf-8'),
+                    'quality': config['video_quality'],
+                    'timestamp': time.time(),
+                    'cursor': {'x': scaled_x, 'y': scaled_y}
+                }
+                
+                socketio.emit('screen_frame', payload)
                 
                 # Frame rate control
                 processing_time = time.time() - start_time
                 sleep_time = max(0, (1.0 / target_fps) - processing_time)
                 if sleep_time > 0:
                     time.sleep(sleep_time)
-                
-                prev_frame = frame
                 
             except Exception as e:
                 logger.error(f"Capture error: {e}")
@@ -140,22 +133,10 @@ def index():
     local_ip = get_local_ip()
     return render_template('index.html', server_ip=local_ip)
 
-@app.route('/config', methods=['GET', 'POST'])
-def handle_config():
-    try:
-        if request.method == 'POST':
-            new_config = request.json
-            for key in new_config:
-                if key in config:
-                    config[key] = new_config[key]
-            return json.dumps({'status': 'success'})
-        return json.dumps(config)
-    except Exception as e:
-        logger.error(f"Config error: {e}")
-        return json.dumps({'status': 'error', 'message': str(e)}), 500
-
 @socketio.on('move_mouse')
 def handle_move_mouse(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
         sensitivity = config['mouse_sensitivity']
         current_x, current_y = mouse.position
@@ -165,10 +146,11 @@ def handle_move_mouse(data):
         )
     except Exception as e:
         logger.error(f"Mouse movement error: {e}")
-        emit('error', {'message': 'Mouse movement failed'})
 
 @socketio.on('click')
 def handle_click(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
         button = Button.left if data.get('button') == 'left' else Button.right
         if data.get('double', False):
@@ -180,66 +162,18 @@ def handle_click(data):
 
 @socketio.on('scroll')
 def handle_scroll(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
         sensitivity = config['scroll_sensitivity']
         mouse.scroll(0, data.get('deltaY', 0) * sensitivity / 100)
     except Exception as e:
         logger.error(f"Scroll error: {e}")
 
-# Keyboard layout mappings
-keyboard_layouts = {
-    'qwerty': {
-        'enter': Key.enter,
-        'backspace': Key.backspace,
-        'space': Key.space,
-        'tab': Key.tab,
-        'escape': Key.esc,
-        'up': Key.up,
-        'down': Key.down,
-        'left': Key.left,
-        'right': Key.right,
-        'ctrl': Key.ctrl,
-        'alt': Key.alt,
-        'shift': Key.shift,
-        'cmd': Key.cmd
-    },
-    'azerty': {
-        'enter': Key.enter,
-        'backspace': Key.backspace,
-        'space': Key.space,
-        'tab': Key.tab,
-        'escape': Key.esc,
-        'up': Key.up,
-        'down': Key.down,
-        'left': Key.left,
-        'right': Key.right,
-        'ctrl': Key.ctrl,
-        'alt': Key.alt,
-        'shift': Key.shift,
-        'cmd': Key.cmd,
-        '²': '²', '&': '&', 'é': 'é', '"': '"', "'": "'", '(': '(', '-': '-',
-        'è': 'è', '_': '_', 'ç': 'ç', 'à': 'à', ')': ')', '=': '='
-    },
-    'qwertz': {
-        'enter': Key.enter,
-        'backspace': Key.backspace,
-        'space': Key.space,
-        'tab': Key.tab,
-        'escape': Key.esc,
-        'up': Key.up,
-        'down': Key.down,
-        'left': Key.left,
-        'right': Key.right,
-        'ctrl': Key.ctrl,
-        'alt': Key.alt,
-        'shift': Key.shift,
-        'cmd': Key.cmd,
-        '^': '^', 'ß': 'ß', '´': '´'
-    }
-}
-
 @socketio.on('keyboard_input')
 def handle_keyboard_input(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
         keyboard.type(data.get('text', ''))
     except Exception as e:
@@ -247,34 +181,36 @@ def handle_keyboard_input(data):
 
 @socketio.on('keyboard_key')
 def handle_keyboard_key(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
-        key_mapping = keyboard_layouts.get(config.get('keyboard_layout', 'qwerty'), {})
-        key = data.get('key')
+        key_mapping = {
+            'enter': Key.enter,
+            'backspace': Key.backspace,
+            'space': Key.space,
+            'tab': Key.tab,
+            'escape': Key.esc,
+            'up': Key.up,
+            'down': Key.down,
+            'left': Key.left,
+            'right': Key.right,
+            'ctrl': Key.ctrl,
+            'alt': Key.alt,
+            'shift': Key.shift,
+            'cmd': Key.cmd
+        }
         
+        key = data.get('key')
         if key in key_mapping:
-            key_value = key_mapping[key]
-            
-            if isinstance(key_value, str):
-                if data.get('action') == 'press':
-                    keyboard.press(key_value)
-                elif data.get('action') == 'release':
-                    keyboard.release(key_value)
-                else:
-                    keyboard.press(key_value)
-                    keyboard.release(key_value)
-            else:
-                if data.get('action') == 'press':
-                    keyboard.press(key_value)
-                elif data.get('action') == 'release':
-                    keyboard.release(key_value)
-                else:
-                    keyboard.press(key_value)
-                    keyboard.release(key_value)
+            keyboard.press(key_mapping[key])
+            keyboard.release(key_mapping[key])
     except Exception as e:
         logger.error(f"Keyboard key error: {e}")
 
 @socketio.on('media_key')
 def handle_media_key(data):
+    if request.sid not in authenticated_clients:
+        return
     try:
         media_mapping = {
             'play_pause': Key.media_play_pause,
@@ -292,47 +228,55 @@ def handle_media_key(data):
 
 @socketio.on('start_screen_share')
 def handle_start_share():
+    if request.sid not in authenticated_clients:
+        return
     global screen_share_active
     if not screen_share_active:
         screen_share_active = True
         frame_executor.submit(generate_frames)
+        emit('screen_share_status', {'active': True})
 
 @socketio.on('stop_screen_share')
 def handle_stop_share():
+    if request.sid not in authenticated_clients:
+        return
     global screen_share_active
     screen_share_active = False
+    emit('screen_share_status', {'active': False})
 
 @socketio.on('authenticate')
 def handle_authentication(data):
-    if config['auth_enabled']:
-        current_time = time.time()
-        valid = False
-        
-        if data.get('password') == config['auth_password']:
-            valid = True
-        
-        if not valid and data.get('pairing_code'):
-            if current_time < config['pairing_code_expiry']:
-                valid = (data['pairing_code'] == config['pairing_code'])
-        
-        if valid:
-            emit('authentication_success')
-            config['pairing_code'] = hashlib.sha256(os.urandom(32)).hexdigest()[:6]
-            config['pairing_code_expiry'] = current_time + 3600
-        else:
-            emit('authentication_failure')
-    else:
+    current_time = time.time()
+    valid = False
+    
+    if data.get('password') == config['auth_password']:
+        valid = True
+    
+    if not valid and data.get('pairing_code'):
+        if current_time < config['pairing_code_expiry']:
+            valid = (data['pairing_code'] == config['pairing_code'])
+    
+    if valid:
+        authenticated_clients.add(request.sid)
         emit('authentication_success')
+        config['pairing_code'] = hashlib.sha256(os.urandom(32)).hexdigest()[:6]
+        config['pairing_code_expiry'] = current_time + 3600
+    else:
+        emit('authentication_failure')
+        if request.sid in authenticated_clients:
+            authenticated_clients.remove(request.sid)
 
 @socketio.on('connect')
 def handle_connect():
     logger.info(f'Client connected: {request.sid}')
-    if config['auth_enabled']:
-        emit('authentication_required')
+    emit('authentication_required')
+    emit('pairing_code', {'code': config['pairing_code']})
 
 @socketio.on('disconnect')
 def handle_disconnect():
     global screen_share_active
+    if request.sid in authenticated_clients:
+        authenticated_clients.remove(request.sid)
     screen_share_active = False
     logger.info(f'Client disconnected: {request.sid}')
 
@@ -340,4 +284,5 @@ if __name__ == '__main__':
     local_ip = get_local_ip()
     logger.info(f" * Running on http://{local_ip}:5000")
     logger.info(f" * Pairing code: {config['pairing_code']}")
+    logger.info(f" * Password: {config['auth_password']}")
     socketio.run(app, host='0.0.0.0', port=5000, debug=False)
