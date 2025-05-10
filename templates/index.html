@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>WiFi Mouse Control</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background-color: #1a1a1a;
+            color: white;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Theme variables */
+        :root {
+            --primary-color: #3DBE29;
+            --secondary-color: #1B5E20;
+            --accent-color: #3DBE29;
+            --danger-color: #EA4335;
+            --warning-color: #FBBC05;
+            --info-color: #4285F4;
+            --success-color: #34A853;
+            --bg-color: #1a1a1a;
+            --text-color: white;
+            --border-color: #333;
+            --panel-bg: #111;
+        }
+
+        .light-theme {
+            --primary-color: #1a73e8;
+            --secondary-color: #0d47a1;
+            --accent-color: #1a73e8;
+            --danger-color: #d32f2f;
+            --warning-color: #f57c00;
+            --info-color: #0288d1;
+            --success-color: #388e3c;
+            --bg-color: #f5f5f5;
+            --text-color: #333;
+            --border-color: #ddd;
+            --panel-bg: #fff;
+        }
+
+        body.light-theme {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+        }
+
+        #screen-container {
+            width: 100%;
+            height: 35vh;
+            background-color: var(--panel-bg);
+            position: relative;
+            border-bottom: 1px solid var(--primary-color);
+            overflow: auto;
+            touch-action: pan-y pinch-zoom;
+        }
+
+        #screen-share {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: none;
+            transition: opacity 0.2s ease;
+            opacity: 0;
+            image-rendering: -webkit-optimize-contrast;
+            transform-origin: 0 0;
+        }
+
+        #screen-cursor {
+            width: 20px;
+            height: 20px;
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23EA4335"><path d="M12 2L4 22L7 17L12 22L17 17L20 22Z"/></svg>');
+            background-size: contain;
+            position: absolute;
+            pointer-events: none;
+            z-index: 10;
+            transform-origin: top left;
+            display: none;
+            filter: drop-shadow(0 0 2px rgba(0,0,0,0.7));
+        }
+
+        #screen-status {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 16px;
+            color: #aaa;
+            text-align: center;
+            padding: 0 20px;
+        }
+
+        #mouse-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            height: 65vh;
+            padding: 12px;
+        }
+
+        #mousepad-container {
+            width: 100%;
+            height: 70%;
+            position: relative;
+        }
+
+        #mousepad {
+            width: 100%;
+            height: 100%;
+            border: 2px solid var(--primary-color);
+            border-radius: 12px;
+            position: relative;
+            cursor: none;
+            background-color: var(--panel-bg);
+            touch-action: none;
+            overflow: hidden;
+        }
+
+        #cursor {
+            width: 24px;
+            height: 24px;
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%233DBE29"><path d="M12 2L4 22L7 17L12 22L17 17L20 22Z"/></svg>');
+            background-size: contain;
+            position: absolute;
+            pointer-events: none;
+            z-index: 3;
+            transform-origin: top left;
+            filter: drop-shadow(0 0 2px rgba(0,0,0,0.7));
+        }
+
+        #scroll-area {
+            width: 40px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: rgba(61, 190, 41, 0.2);
+            border-radius: 6px;
+            justify-content: space-between;
+            align-items: center;
+            position: absolute;
+            top: 0;
+            right: 0;
+            padding: 4px 0;
+            border-left: 1px solid var(--primary-color);
+        }
+
+        .scroll-arrow {
+            width: 32px;
+            height: 32px;
+            background-color: rgba(61, 190, 41, 0.8);
+            border-radius: 50%;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            user-select: none;
+            margin: 4px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            transition: transform 0.1s ease;
+        }
+
+        .scroll-arrow:active {
+            transform: scale(0.9);
+        }
+
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            gap: 8px;
+        }
+
+        .button {
+            flex: 1;
+            padding: 14px 8px;
+            background: linear-gradient(to right, var(--primary-color), var(--secondary-color));
+            color: white;
+            font-size: 15px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.15s;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        .button:active {
+            transform: scale(0.96);
+            opacity: 0.9;
+        }
+
+        .button-danger {
+            background: linear-gradient(to right, var(--danger-color), var(--warning-color));
+        }
+
+        .button-warning {
+            background: linear-gradient(to right, var(--warning-color), var(--danger-color));
+        }
+
+        .button-info {
+            background: linear-gradient(to right, var(--info-color), var(--success-color));
+        }
+
+        #screen-controls {
+            display: flex;
+            gap: 8px;
+            width: 100%;
+        }
+
+        #screen-share-btn {
+            background: linear-gradient(to right, var(--primary-color), var(--secondary-color));
+        }
+
+        #screen-share-stop {
+            background: linear-gradient(to right, var(--danger-color), var(--warning-color));
+            display: none;
+        }
+
+        #keyboardToggle {
+            background: linear-gradient(to right, var(--info-color), var(--success-color));
+        }
+
+        #stats {
+            position: absolute;
+            bottom: 5px;
+            left: 5px;
+            font-size: 11px;
+            background-color: rgba(0,0,0,0.7);
+            padding: 3px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+        }
+
+        .connection-status {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            font-size: 11px;
+            background-color: rgba(0,0,0,0.7);
+            padding: 3px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+            transition: color 0.3s ease;
+        }
+
+        #keyboardInput {
+            opacity: 0;
+            height: 0;
+            width: 0;
+            padding: 0;
+            margin: 0;
+            border: 0;
+        }
+
+        .keyboard-active {
+            background: linear-gradient(to right, var(--warning-color), var(--danger-color)) !important;
+        }
+
+        .double-tap-indicator {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background-color: rgba(61, 190, 41, 0.3);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 2;
+            transform: translate(-50%, -50%);
+            animation: ripple 0.6s ease-out;
+        }
+
+        @keyframes ripple {
+            0% {
+                transform: translate(-50%, -50%) scale(0.1);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(2);
+                opacity: 0;
+            }
+        }
+
+        /* Settings panel */
+        #settings-panel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            width: 90%;
+            max-width: 400px;
+            max-height: 80vh;
+            overflow-y: auto;
+            z-index: 200;
+            display: none;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .settings-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .settings-label {
+            font-size: 14px;
+            color: var(--text-color);
+        }
+
+        .settings-value {
+            font-weight: bold;
+        }
+
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 8px;
+            border-radius: 4px;
+            background: var(--border-color);
+            outline: none;
+            margin: 10px 0;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            cursor: pointer;
+        }
+
+        .slider::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            cursor: pointer;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 50px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider-switch {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+
+        .slider-switch:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider-switch {
+            background-color: var(--primary-color);
+        }
+
+        input:checked + .slider-switch:before {
+            transform: translateX(26px);
+        }
+
+        #media-controls {
+            display: none;
+            width: 100%;
+            gap: 8px;
+        }
+
+        #media-controls.active {
+            display: flex;
+        }
+
+        #auth-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            flex-direction: column;
+        }
+
+        .auth-form {
+            background-color: var(--panel-bg);
+            padding: 20px;
+            border-radius: 10px;
+            width: 90%;
+            max-width: 400px;
+            text-align: center;
+        }
+
+        .auth-input {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-size: 16px;
+        }
+
+        .auth-button {
+            background: linear-gradient(to right, var(--primary-color), var(--secondary-color));
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 5px;
+            width: 100%;
+        }
+
+        /* Simplified UI Elements */
+        .tab-bar {
+            display: flex;
+            width: 100%;
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .tab {
+            flex: 1;
+            padding: 12px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+        }
+
+        .tab.active {
+            border-bottom: 3px solid var(--primary-color);
+            font-weight: bold;
+        }
+
+        .tab-content {
+            display: none;
+            width: 100%;
+            height: calc(100% - 45px);
+            padding: 10px;
+        }
+
+        .tab-content.active {
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Dynamic UI Controls */
+        .gesture-area {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            right: 10px;
+            height: 60px;
+            background-color: rgba(61, 190, 41, 0.1);
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: var(--primary-color);
+            font-size: 14px;
+        }
+
+        @media (max-width: 500px) {
+            #screen-container {
+                height: 30vh;
+            }
+            
+            #mouse-container {
+                height: 70vh;
+                padding: 10px;
+            }
+            
+            .button {
+                padding: 12px 6px;
+                font-size: 14px;
+            }
+            
+            #scroll-area {
+                width: 36px;
+            }
+            
+            .scroll-arrow {
+                width: 28px;
+                height: 28px;
+                font-size: 14px;
+            }
+        }
+
+        @media (max-width: 400px) {
+            #screen-container {
+                height: 28vh;
+            }
+            
+            #mouse-container {
+                height: 72vh;
+                padding: 8px;
+            }
+            
+            .button {
+                padding: 10px 5px;
+                font-size: 13px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="screen-container">
+        <img id="screen-share">
+        <div id="screen-cursor"></div>
+        <div id="screen-status">Screen sharing will appear here when activated</div>
+        <div class="connection-status" id="connection-status">Disconnected</div>
+    </div>
+
+    <div class="tab-bar">
+        <div class="tab active" data-tab="mouse">Mouse</div>
+        <div class="tab" data-tab="media">Media</div>
+        <div class="tab" data-tab="controls">Controls</div>
+    </div>
+
+    <div class="tab-content active" id="mouse-tab">
+        <div id="mousepad-container">
+            <div id="mousepad">
+                <div id="cursor"></div>
+                <div id="scroll-area">
+                    <div class="scroll-arrow" id="scroll-up">↑</div>
+                    <div class="scroll-arrow" id="scroll-down">↓</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="leftClick" class="button">Left Click</button>
+            <button id="rightClick" class="button">Right Click</button>
+        </div>
+
+        <div class="controls" style="margin-top: 8px;">
+            <button id="copyBtn" class="button button-info">Copy</button>
+            <button id="pasteBtn" class="button button-info">Paste</button>
+            <button id="enterBtn" class="button button-info">Enter</button>
+        </div>
+
+        <div class="gesture-area">
+            Touch here to move cursor - Double tap to click
+        </div>
+    </div>
+
+    <div class="tab-content" id="media-tab">
+        <div class="controls">
+            <button id="media-play" class="button button-info">▶️ Play</button>
+            <button id="media-pause" class="button button-info">⏸️ Pause</button>
+        </div>
+        <div class="controls">
+            <button id="media-volume-up" class="button button-info">🔊 Vol+</button>
+            <button id="media-volume-down" class="button button-info">🔉 Vol-</button>
+            <button id="media-mute" class="button button-info">🔇 Mute</button>
+        </div>
+    </div>
+
+    <div class="tab-content" id="controls-tab">
+        <div class="controls">
+            <button id="keyboardToggle" class="button">Keyboard</button>
+            <button id="screen-share-btn" class="button">Screen Share</button>
+            <button id="screen-share-stop" class="button button-danger" style="display: none;">Stop Sharing</button>
+        </div>
+
+        <div class="controls">
+            <button id="settings-btn" class="button button-warning">Settings</button>
+        </div>
+    </div>
+
+    <input type="text" id="keyboardInput">
+
+    <div id="gesture-overlay"></div>
+    <div id="stats"></div>
+
+    <div id="settings-panel">
+        <h2 style="margin-bottom: 20px; color: var(--text-color);">Settings</h2>
+        
+        <div class="settings-row">
+            <span class="settings-label">Theme</span>
+            <select id="theme-selector" class="auth-input">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+            </select>
+        </div>
+        
+        <div class="settings-row">
+            <span class="settings-label">Mouse Sensitivity</span>
+            <span class="settings-value" id="sensitivity-value">2.2</span>
+        </div>
+        <input type="range" min="0.5" max="5" step="0.1" value="2.2" class="slider" id="sensitivity-slider">
+        
+        <div class="settings-row">
+            <span class="settings-label">Scroll Sensitivity</span>
+            <span class="settings-value" id="scroll-sensitivity-value">1.0</span>
+        </div>
+        <input type="range" min="0.1" max="3" step="0.1" value="1.0" class="slider" id="scroll-sensitivity-slider">
+        
+        <div class="settings-row">
+            <span class="settings-label">Double Click Time (ms)</span>
+            <span class="settings-value" id="double-click-value">300</span>
+        </div>
+        <input type="range" min="100" max="1000" step="50" value="300" class="slider" id="double-click-slider">
+        
+        <div class="settings-row">
+            <span class="settings-label">Video Quality</span>
+            <span class="settings-value" id="video-quality-value">80</span>
+        </div>
+        <input type="range" min="30" max="100" step="5" value="80" class="slider" id="video-quality-slider">
+        
+        <div class="settings-row">
+            <span class="settings-label">Max FPS</span>
+            <span class="settings-value" id="max-fps-value">180</span>
+        </div>
+        <input type="range" min="5" max="180" step="5" value="180" class="slider" id="max-fps-slider">
+        
+        <div class="settings-row">
+            <span class="settings-label">Enable Gestures</span>
+            <label class="switch">
+                <input type="checkbox" id="gestures-toggle" checked>
+                <span class="slider-switch"></span>
+            </label>
+        </div>
+        
+        <div class="settings-row">
+            <span class="settings-label">Visual Feedback</span>
+            <label class="switch">
+                <input type="checkbox" id="visual-feedback-toggle" checked>
+                <span class="slider-switch"></span>
+            </label>
+        </div>
+        
+        <div class="settings-row">
+            <span class="settings-label">Performance Mode</span>
+            <select id="performance-mode" class="auth-input">
+                <option value="power_saver">Power Saver</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="high_performance">High Performance</option>
+            </select>
+        </div>
+        
+        <button id="save-settings" class="auth-button">Save Settings</button>
+        <button id="close-settings" class="auth-button button-danger">Close</button>
+    </div>
+
+    <div id="auth-modal" style="display: none;">
+        <div class="auth-form">
+            <h2>Authentication Required</h2>
+            <input type="password" id="auth-password" class="auth-input" placeholder="Password">
+            <p>or</p>
+            <input type="text" id="pairing-code" class="auth-input" placeholder="Pairing Code">
+            <button id="auth-submit" class="auth-button">Connect</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.0.4/pako.min.js"></script>
+    <script>
+        // Connection management
+        let socket;
+        const connectionStatus = document.getElementById('connection-status');
+        const serverIp = '{{ server_ip }}';
+        let config = {
+            mouseSensitivity: 2.2,
+            scrollSensitivity: 1.0,
+            doubleClickTime: 300,
+            theme: 'dark',
+            enableHapticFeedback: true,
+            enableVisualFeedback: true,
+            videoQuality: 80,
+            maxFps: 180,  // Increased to 180 FPS
+            enableGestures: true,
+            performanceMode: 'balanced',
+            keyboardLayout: 'qwerty'
+        };
+        
+        // Click tracking for media controls
+        let lastMediaClickTime = 0;
+        let lastMediaButton = null;
+        let mediaClickTimeout;
+        
+        // Load saved settings from localStorage
+        function loadSettings() {
+            const savedConfig = localStorage.getItem('wifiMouseConfig');
+            if (savedConfig) {
+                config = JSON.parse(savedConfig);
+                applyConfig();
+            }
+        }
+        
+        // Apply current config to UI
+        function applyConfig() {
+            document.body.className = config.theme === 'light' ? 'light-theme' : '';
+            
+            document.getElementById('sensitivity-slider').value = config.mouseSensitivity;
+            document.getElementById('sensitivity-value').textContent = config.mouseSensitivity;
+            document.getElementById('scroll-sensitivity-slider').value = config.scrollSensitivity;
+            document.getElementById('scroll-sensitivity-value').textContent = config.scrollSensitivity;
+            document.getElementById('double-click-slider').value = config.doubleClickTime;
+            document.getElementById('double-click-value').textContent = config.doubleClickTime;
+            document.getElementById('video-quality-slider').value = config.videoQuality;
+            document.getElementById('video-quality-value').textContent = config.videoQuality;
+            document.getElementById('max-fps-slider').value = config.maxFps;
+            document.getElementById('max-fps-value').textContent = config.maxFps;
+            document.getElementById('gestures-toggle').checked = config.enableGestures;
+            document.getElementById('visual-feedback-toggle').checked = config.enableVisualFeedback;
+            document.getElementById('performance-mode').value = config.performanceMode;
+            document.getElementById('theme-selector').value = config.theme;
+        }
+        
+        // Save settings to server and localStorage
+        function saveSettings() {
+            localStorage.setItem('wifiMouseConfig', JSON.stringify(config));
+            
+            if (socket && socket.connected) {
+                socket.emit('update_config', config);
+            }
+        }
+        
+        // Handle media button clicks
+        function handleMediaButton(buttonId, key) {
+            const currentTime = Date.now();
+            const isDoubleClick = (currentTime - lastMediaClickTime < config.doubleClickTime) && 
+                                 (lastMediaButton === buttonId);
+            
+            lastMediaClickTime = currentTime;
+            lastMediaButton = buttonId;
+            
+            clearTimeout(mediaClickTimeout);
+            
+            if (isDoubleClick) {
+                socket.emit('media_key', { key: key, double: true });
+            } else {
+                mediaClickTimeout = setTimeout(() => {
+                    socket.emit('media_key', { key: key, double: false });
+                }, config.doubleClickTime);
+            }
+        }
+
+        async function connectToServer(ip) {
+            return new Promise((resolve, reject) => {
+                const newSocket = io.connect(`http://${ip}:5000`, {
+                    reconnection: true,
+                    reconnectionAttempts: Infinity,
+                    reconnectionDelay: 1000,
+                    reconnectionDelayMax: 5000,
+                    randomizationFactor: 0.5,
+                    timeout: 20000,
+                    transports: ['websocket']
+                });
+
+                newSocket.on('connect', () => {
+                    console.log(`Connected to server at ${ip}:5000`);
+                    connectionStatus.textContent = `Connected to ${ip}`;
+                    connectionStatus.style.color = '#3DBE29';
+                    resolve(newSocket);
+                    newSocket.emit('update_config', config);
+                });
+
+                newSocket.on('connect_error', (error) => {
+                    console.error(`Connection to ${ip}:5000 failed:`, error);
+                    connectionStatus.textContent = `Connecting...`;
+                    connectionStatus.style.color = '#FBBC05';
+                    reject(error);
+                });
+
+                newSocket.on('disconnect', (reason) => {
+                    if (reason === 'io server disconnect') {
+                        connectionStatus.textContent = 'Disconnected (server)';
+                        connectionStatus.style.color = '#EA4335';
+                    } else {
+                        connectionStatus.textContent = 'Reconnecting...';
+                        connectionStatus.style.color = '#FBBC05';
+                    }
+                });
+                
+                newSocket.on('authentication_required', () => {
+                    showAuthModal();
+                });
+                
+                newSocket.on('authentication_success', () => {
+                    hideAuthModal();
+                });
+                
+                newSocket.on('authentication_failure', () => {
+                    alert('Authentication failed. Please try again.');
+                });
+                
+                newSocket.on('config_updated', (updatedConfig) => {
+                    config = {...config, ...updatedConfig};
+                    applyConfig();
+                });
+
+                newSocket.on('audio_frame', (data) => {
+                    try {
+                        const audioData = base64ToArrayBuffer(data.data);
+                        const decompressed = pako.inflate(audioData);
+                        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                        const buffer = audioContext.createBuffer(2, decompressed.length / 4, 44100);
+                        
+                        // Play the audio
+                        const source = audioContext.createBufferSource();
+                        source.buffer = buffer;
+                        source.connect(audioContext.destination);
+                        source.start();
+                    } catch (error) {
+                        console.error('Audio processing error:', error);
+                    }
+                });
+            });
+        }
+
+        async function initializeConnection() {
+            try {
+                socket = await connectToServer(serverIp);
+                setupSocketListeners();
+            } catch (primaryError) {
+                console.log('Primary connection failed, trying fallback...');
+                try {
+                    socket = await connectToServer('127.0.0.1');
+                    setupSocketListeners();
+                } catch (fallbackError) {
+                    console.error('All connection attempts failed');
+                    connectionStatus.textContent = 'Connection Failed';
+                    connectionStatus.style.color = '#EA4335';
+                    setTimeout(initializeConnection, 3000);
+                }
+            }
+        }
+        
+        function showAuthModal() {
+            document.getElementById('auth-modal').style.display = 'flex';
+        }
+        
+        function hideAuthModal() {
+            document.getElementById('auth-modal').style.display = 'none';
+        }
+        
+        function authenticate() {
+            const password = document.getElementById('auth-password').value;
+            const pairingCode = document.getElementById('pairing-code').value;
+            
+            if (socket && socket.connected) {
+                socket.emit('authenticate', {
+                    password: password,
+                    pairing_code: pairingCode
+                });
+            }
+        }
+
+        function setupSocketListeners() {
+            // Mouse control variables
+            const mousepad = document.getElementById('mousepad');
+            const cursor = document.getElementById('cursor');
+            const screenCursor = document.getElementById('screen-cursor');
+            const screenShare = document.getElementById('screen-share');
+            const screenStatus = document.getElementById('screen-status');
+            const screenShareBtn = document.getElementById('screen-share-btn');
+            const screenShareStop = document.getElementById('screen-share-stop');
+            const statsElement = document.getElementById('stats');
+            const keyboardToggle = document.getElementById('keyboardToggle');
+            const keyboardInput = document.getElementById('keyboardInput');
+            const gestureOverlay = document.getElementById('gesture-overlay');
+            
+            // Tab switching
+            const tabs = document.querySelectorAll('.tab');
+            const tabContents = document.querySelectorAll('.tab-content');
+            
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(t => t.classList.remove('active'));
+                    tabContents.forEach(c => c.classList.remove('active'));
+                    
+                    tab.classList.add('active');
+                    document.getElementById(`${tab.dataset.tab}-tab`).classList.add('active');
+                });
+            });
+
+            let rect = mousepad.getBoundingClientRect();
+            let currentCursorPosition = { x: rect.width / 2, y: rect.height / 2 };
+            let lastPosition = null;
+            let isTouching = false;
+            let screenCursorVisible = false;
+            let touchStartTime = 0;
+            let touchStartPos = { x: 0, y: 0 };
+            let touchPoints = 0;
+            let currentScale = 1.0;
+            let lastDistance = 0;
+            
+            // Click tracking variables
+            let lastTapTime = 0;
+            let tapTimeout;
+            let movementDistance = 0;
+            const MOVEMENT_THRESHOLD = 8;
+            const TAP_TIME_THRESHOLD = config.doubleClickTime;
+            
+            // Initialize cursor
+            updateCursorPosition();
+            
+            function updateCursorPosition() {
+                cursor.style.transform = `translate(${currentCursorPosition.x}px, ${currentCursorPosition.y}px)`;
+                
+                if (screenShare.offsetWidth > 0 && screenShare.offsetHeight > 0) {
+                    const xRatio = screenShare.offsetWidth / rect.width;
+                    const yRatio = screenShare.offsetHeight / rect.height;
+                    const screenX = currentCursorPosition.x * xRatio;
+                    const screenY = currentCursorPosition.y * yRatio;
+                    
+                    screenCursor.style.transform = `translate(${screenX}px, ${screenY}px)`;
+                    
+                    if (!screenCursorVisible) {
+                        screenCursor.style.display = 'block';
+                        screenCursorVisible = true;
+                    }
+                }
+            }
+            
+            function getPosition(event) {
+                const touchEvent = event.touches ? event.touches[0] : event;
+                return {
+                    x: touchEvent.clientX - rect.left,
+                    y: touchEvent.clientY - rect.top
+                };
+            }
+            
+            function trackMovement(position) {
+                if (lastPosition) {
+                    movementDistance += Math.hypot(
+                        position.x - lastPosition.x,
+                        position.y - lastPosition.y
+                    );
+                }
+            }
+            
+            function handleMovement(position) {
+                trackMovement(position);
+                
+                if (!lastPosition) {
+                    lastPosition = position;
+                    return;
+                }
+            
+                const deltaX = position.x - lastPosition.x;
+                const deltaY = position.y - lastPosition.y;
+                
+                const speed = Math.hypot(deltaX, deltaY);
+                const acceleration = Math.min(1 + speed * 0.15, 1.5);
+                
+                const sensitivity = config.mouseSensitivity;
+                const adjustedDeltaX = deltaX * sensitivity * acceleration;
+                const adjustedDeltaY = deltaY * sensitivity * acceleration;
+            
+                socket.emit('move_mouse', { 
+                    deltaX: adjustedDeltaX, 
+                    deltaY: adjustedDeltaY 
+                });
+            
+                currentCursorPosition.x = Math.max(2, Math.min(currentCursorPosition.x + deltaX, rect.width - 2));
+                currentCursorPosition.y = Math.max(2, Math.min(currentCursorPosition.y + deltaY, rect.height - 2));
+                
+                requestAnimationFrame(updateCursorPosition);
+                lastPosition = position;
+            }
+            
+            function createRipple(x, y) {
+                if (!config.enableVisualFeedback) return;
+                
+                const ripple = document.createElement('div');
+                ripple.className = 'double-tap-indicator';
+                ripple.style.left = `${x}px`;
+                ripple.style.top = `${y}px`;
+                mousepad.appendChild(ripple);
+                
+                ripple.addEventListener('animationend', () => {
+                    ripple.remove();
+                });
+            }
+            
+            function flashCursor(color) {
+                if (!config.enableVisualFeedback) return;
+                
+                const originalColor = cursor.style.backgroundImage;
+                cursor.style.backgroundImage = `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${encodeURIComponent(color)}"><path d="M12 2L4 22L7 17L12 22L17 17L20 22Z"/></svg>')`;
+                setTimeout(() => {
+                    cursor.style.backgroundImage = originalColor;
+                }, 200);
+            }
+            
+            function flashScrollButton(id) {
+                if (!config.enableVisualFeedback) return;
+                
+                const button = document.getElementById(id);
+                button.style.backgroundColor = 'rgba(255, 255, 255, 0.9)';
+                setTimeout(() => {
+                    button.style.backgroundColor = 'rgba(61, 190, 41, 0.8)';
+                }, 200);
+            }
+            
+            // Mouse/touch event handlers
+            mousepad.addEventListener('mousedown', (e) => {
+                if (e.button === 0) {
+                    isTouching = true;
+                    movementDistance = 0;
+                    lastPosition = getPosition(e);
+                    touchStartTime = Date.now();
+                    touchStartPos = { x: e.clientX, y: e.clientY };
+                    touchPoints = 1;
+                }
+            });
+            
+            mousepad.addEventListener('mousemove', (e) => {
+                if (isTouching && e.buttons === 1) {
+                    handleMovement(getPosition(e));
+                }
+            });
+            
+            mousepad.addEventListener('mouseup', (e) => {
+                if (e.button === 0 && isTouching) {
+                    const position = getPosition(e);
+                    
+                    if (movementDistance < MOVEMENT_THRESHOLD) {
+                        createRipple(position.x, position.y);
+                        socket.emit('click', { button: 'left', double: false });
+                    }
+                    
+                    movementDistance = 0;
+                    isTouching = false;
+                    lastPosition = null;
+                    touchPoints = 0;
+                }
+            });
+            
+            mousepad.addEventListener('dblclick', (e) => {
+                if (e.button === 0) {
+                    const position = getPosition(e);
+                    createRipple(position.x, position.y);
+                    socket.emit('click', { button: 'left', double: true });
+                }
+            });
+            
+            // TOUCHPAD - DOUBLE CLICK ONLY
+            mousepad.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                isTouching = true;
+                movementDistance = 0;
+                lastPosition = getPosition(e);
+                touchStartTime = Date.now();
+                touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                touchPoints = e.touches.length;
+            });
+            
+            mousepad.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (isTouching) {
+                    if (e.touches.length >= 2) {
+                        const touch1 = e.touches[0];
+                        const touch2 = e.touches[1];
+                        const distance = Math.hypot(
+                            touch2.clientX - touch1.clientX,
+                            touch2.clientY - touch1.clientY
+                        );
+                        
+                        if (lastDistance > 0) {
+                            const scaleFactor = distance / lastDistance;
+                            currentScale *= scaleFactor;
+                            currentScale = Math.max(0.5, Math.min(currentScale, 3.0));
+                            screenShare.style.transform = `scale(${currentScale})`;
+                        }
+                        
+                        lastDistance = distance;
+                    } else {
+                        handleMovement(getPosition(e));
+                    }
+                }
+            });
+            
+            mousepad.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                lastDistance = 0;
+                const currentTime = Date.now();
+                const tapLength = currentTime - touchStartTime;
+                const position = getPosition(e.changedTouches[0]);
+                
+                // Always send double click for touch devices
+                if (tapLength < TAP_TIME_THRESHOLD && tapLength > 0 && movementDistance < MOVEMENT_THRESHOLD) {
+                    createRipple(position.x, position.y);
+                    socket.emit('click', { button: 'left', double: true });
+                }
+                
+                isTouching = false;
+                lastPosition = null;
+                lastTapTime = currentTime;
+                touchPoints = 0;
+            });
+            
+            // Click buttons handlers
+            document.getElementById('leftClick').addEventListener('click', () => {
+                socket.emit('click', { button: 'left', double: false });
+                flashCursor('#3DBE29');
+            });
+            
+            document.getElementById('rightClick').addEventListener('click', () => {
+                socket.emit('click', { button: 'right', double: false });
+                flashCursor('#EA4335');
+            });
+            
+            // Keyboard action buttons
+            document.getElementById('copyBtn').addEventListener('click', () => {
+                socket.emit('keyboard_action', { action: 'copy' });
+                flashCursor('#4285F4');
+            });
+            
+            document.getElementById('pasteBtn').addEventListener('click', () => {
+                socket.emit('keyboard_action', { action: 'paste' });
+                flashCursor('#4285F4');
+            });
+            
+            document.getElementById('enterBtn').addEventListener('click', () => {
+                socket.emit('keyboard_action', { action: 'enter' });
+                flashCursor('#4285F4');
+            });
+            
+            // Scroll handlers
+            document.getElementById('scroll-up').addEventListener('mousedown', () => {
+                socket.emit('scroll', { deltaY: -50 * config.scrollSensitivity });
+                flashScrollButton('scroll-up');
+            });
+            
+            document.getElementById('scroll-down').addEventListener('mousedown', () => {
+                socket.emit('scroll', { deltaY: 50 * config.scrollSensitivity });
+                flashScrollButton('scroll-down');
+            });
+            
+            document.getElementById('scroll-up').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                socket.emit('scroll', { deltaY: -50 * config.scrollSensitivity });
+                flashScrollButton('scroll-up');
+            });
+            
+            document.getElementById('scroll-down').addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                socket.emit('scroll', { deltaY: 50 * config.scrollSensitivity });
+                flashScrollButton('scroll-down');
+            });
+            
+            // Media controls with single/double click
+            document.getElementById('media-play').addEventListener('click', () => {
+                handleMediaButton('media-play', 'play_pause');
+            });
+            
+            document.getElementById('media-pause').addEventListener('click', () => {
+                handleMediaButton('media-pause', 'play_pause');
+            });
+            
+            document.getElementById('media-volume-up').addEventListener('click', () => {
+                handleMediaButton('media-volume-up', 'volume_up');
+            });
+            
+            document.getElementById('media-volume-down').addEventListener('click', () => {
+                handleMediaButton('media-volume-down', 'volume_down');
+            });
+            
+            document.getElementById('media-mute').addEventListener('click', () => {
+                handleMediaButton('media-mute', 'volume_mute');
+            });
+            
+            // Keyboard handling
+            keyboardToggle.addEventListener('click', () => {
+                const isActive = keyboardToggle.classList.toggle('keyboard-active');
+                if (isActive) {
+                    keyboardInput.focus();
+                } else {
+                    keyboardInput.blur();
+                }
+            });
+            
+            keyboardInput.addEventListener('input', (e) => {
+                if (keyboardToggle.classList.contains('keyboard-active')) {
+                    socket.emit('keyboard_input', { text: e.target.value });
+                    e.target.value = '';
+                }
+            });
+            
+            keyboardInput.addEventListener('keydown', (e) => {
+                if (keyboardToggle.classList.contains('keyboard-active')) {
+                    const keyMap = {
+                        'Enter': 'enter',
+                        'Backspace': 'backspace',
+                        'Tab': 'tab',
+                        'Escape': 'escape',
+                        'ArrowUp': 'up',
+                        'ArrowDown': 'down',
+                        'ArrowLeft': 'left',
+                        'ArrowRight': 'right',
+                        'Control': 'ctrl',
+                        'Alt': 'alt',
+                        'Shift': 'shift',
+                        'Meta': 'cmd'
+                    };
+                    
+                    if (keyMap[e.key]) {
+                        e.preventDefault();
+                        socket.emit('keyboard_key', { key: keyMap[e.key] });
+                    }
+                }
+            });
+            
+            // Screen sharing controls
+            screenShareBtn.addEventListener('click', () => {
+                socket.emit('start_screen_share');
+                screenShare.style.display = 'block';
+                screenStatus.style.display = 'none';
+                screenShareBtn.style.display = 'none';
+                screenShareStop.style.display = 'block';
+                screenCursor.style.display = 'block';
+                screenCursorVisible = true;
+                currentScale = 1.0;
+                screenShare.style.transform = 'scale(1)';
+            });
+            
+            screenShareStop.addEventListener('click', () => {
+                socket.emit('stop_screen_share');
+                screenShare.style.display = 'none';
+                screenStatus.style.display = 'block';
+                screenShareStop.style.display = 'none';
+                screenShareBtn.style.display = 'block';
+                screenCursor.style.display = 'none';
+                screenCursorVisible = false;
+            });
+            
+            // Settings panel
+            const settingsPanel = document.getElementById('settings-panel');
+            document.getElementById('settings-btn').addEventListener('click', () => {
+                settingsPanel.style.display = 'block';
+            });
+            
+            document.getElementById('close-settings').addEventListener('click', () => {
+                settingsPanel.style.display = 'none';
+            });
+            
+            // Update sliders in real-time
+            document.getElementById('sensitivity-slider').addEventListener('input', (e) => {
+                config.mouseSensitivity = parseFloat(e.target.value);
+                document.getElementById('sensitivity-value').textContent = e.target.value;
+            });
+            
+            document.getElementById('scroll-sensitivity-slider').addEventListener('input', (e) => {
+                config.scrollSensitivity = parseFloat(e.target.value);
+                document.getElementById('scroll-sensitivity-value').textContent = e.target.value;
+            });
+            
+            document.getElementById('double-click-slider').addEventListener('input', (e) => {
+                config.doubleClickTime = parseInt(e.target.value);
+                document.getElementById('double-click-value').textContent = e.target.value;
+            });
+            
+            document.getElementById('video-quality-slider').addEventListener('input', (e) => {
+                config.videoQuality = parseInt(e.target.value);
+                document.getElementById('video-quality-value').textContent = e.target.value;
+            });
+            
+            document.getElementById('max-fps-slider').addEventListener('input', (e) => {
+                config.maxFps = parseInt(e.target.value);
+                document.getElementById('max-fps-value').textContent = e.target.value;
+            });
+            
+            document.getElementById('gestures-toggle').addEventListener('change', (e) => {
+                config.enableGestures = e.target.checked;
+            });
+            
+            document.getElementById('visual-feedback-toggle').addEventListener('change', (e) => {
+                config.enableVisualFeedback = e.target.checked;
+            });
+            
+            document.getElementById('performance-mode').addEventListener('change', (e) => {
+                config.performanceMode = e.target.value;
+            });
+            
+            document.getElementById('theme-selector').addEventListener('change', (e) => {
+                config.theme = e.target.value;
+                document.body.className = config.theme === 'light' ? 'light-theme' : '';
+            });
+            
+            document.getElementById('save-settings').addEventListener('click', () => {
+                saveSettings();
+                settingsPanel.style.display = 'none';
+            });
+            
+            // Authentication
+            document.getElementById('auth-submit').addEventListener('click', authenticate);
+            
+            document.getElementById('auth-password').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') authenticate();
+            });
+            
+            document.getElementById('pairing-code').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') authenticate();
+            });
+            
+            // Screen share frame processing
+            socket.on('screen_frame', (data) => {
+                try {
+                    const imageData = base64ToArrayBuffer(data.image);
+                    const blob = new Blob([imageData], { type: 'image/jpeg' });
+                    const url = URL.createObjectURL(blob);
+                    
+                    const tempImg = new Image();
+                    tempImg.onload = () => {
+                        screenShare.src = url;
+                        screenShare.style.opacity = 1;
+                        updateStats(data.quality, data.timestamp);
+                        updateCursorPosition();
+                        URL.revokeObjectURL(url);
+                    };
+                    tempImg.src = url;
+                    
+                } catch (error) {
+                    console.error('Frame processing error:', error);
+                }
+            });
+            
+            function base64ToArrayBuffer(base64) {
+                const binaryString = atob(base64);
+                const bytes = new Uint8Array(binaryString.length);
+                for (let i = 0; i < binaryString.length; i++) {
+                    bytes[i] = binaryString.charCodeAt(i);
+                }
+                return bytes;
+            }
+            
+            function updateStats(quality, serverTime) {
+                const latency = Math.round((performance.now()/1000 - serverTime) * 1000);
+                statsElement.textContent = `Q: ${quality}% | ${latency}ms`;
+            }
+            
+            // Handle resize
+            function handleResize() {
+                rect = mousepad.getBoundingClientRect();
+                currentCursorPosition = { 
+                    x: Math.min(rect.width - 2, Math.max(2, currentCursorPosition.x)),
+                    y: Math.min(rect.height - 2, Math.max(2, currentCursorPosition.y))
+                };
+                updateCursorPosition();
+            }
+            
+            window.addEventListener('resize', handleResize);
+            
+            // Initial setup
+            loadSettings();
+            handleResize();
+        }
+
+        // Initialize the connection when page loads
+        document.addEventListener('DOMContentLoaded', initializeConnection);
+    </script>
+</body>
+</html>

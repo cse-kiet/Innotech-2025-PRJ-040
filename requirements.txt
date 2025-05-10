@@ -1,0 +1,16 @@
+Flask
+Flask-SocketIO
+python-engineio
+python-socketio
+pynput
+opencv-python
+mss
+numpy
+pyperclip
+gevent
+gevent-websocket
+zlib
+Pillow
+pako 
+sounddevice 
+soundfile
