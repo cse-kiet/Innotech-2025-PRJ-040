@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, jsonify
 from flask_socketio import SocketIO, emit
 from pynput.mouse import Controller, Button
 from pynput.keyboard import Controller as KeyboardController, Key
@@ -17,6 +17,12 @@ import hashlib
 import logging
 from datetime import datetime
 import platform
+import qrcode
+from io import BytesIO
+import base64
+
+# Import project modules
+from utils.device_detection import get_client_info
 
 # Setup logging
 logging.basicConfig(
@@ -33,13 +39,13 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = os.urandom(24)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
-# Initialize controllers
+# Initialize controllers (KEEP YOUR EXISTING MOUSE LOGIC)
 mouse = Controller()
 keyboard = KeyboardController()
 screen_share_active = False
 frame_executor = ThreadPoolExecutor(max_workers=4)
 
-# Configuration
+# Configuration (KEEP YOUR EXISTING CONFIG)
 config = {
     'mouse_sensitivity': 2.2,
     'scroll_sensitivity': 1.0,
@@ -57,6 +63,13 @@ config = {
 # Track authenticated clients
 authenticated_clients = set()
 
+# Server instance management
+server_instance = {
+    'start_time': datetime.now(),
+    'total_connections': 0,
+    'current_connections': 0
+}
+
 def get_local_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -68,7 +81,29 @@ def get_local_ip():
         logger.error(f"Failed to get local IP: {e}")
         return '127.0.0.1'
 
+def generate_qr_code(url):
+    """Generate QR code for mobile connection"""
+    try:
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_L,
+            box_size=10,
+            border=4,
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        
+        img = qr.make_image(fill_color="black", back_color="white")
+        buffered = BytesIO()
+        img.save(buffered, format="PNG")
+        img_str = base64.b64encode(buffered.getvalue()).decode()
+        return f"data:image/png;base64,{img_str}"
+    except Exception as e:
+        logger.error(f"QR code generation error: {e}")
+        return None
+
 def generate_frames():
+    """YOUR EXISTING SCREEN CAPTURE FUNCTION - UNCHANGED"""
     with mss() as sct:
         monitor = sct.monitors[1]
         prev_frame = None
@@ -128,11 +163,44 @@ def generate_frames():
                 logger.error(f"Capture error: {e}")
                 break
 
+# Routes
 @app.route('/')
 def index():
+    """Main route - serve desktop dashboard on desktop, mobile interface on mobile"""
+    client_info = get_client_info(request)
+    local_ip = get_local_ip()
+    
+    if client_info['device_type'] == 'mobile':
+        # Serve your original mobile interface for mobile devices
+        return render_template('index.html', server_ip=local_ip)
+    else:
+        # Serve desktop dashboard for computers
+        qr_code = generate_qr_code(f"http://{local_ip}:5000")
+        return render_template('desktop.html', 
+                             server_ip=local_ip, 
+                             qr_code=qr_code,
+                             server_url=f"http://{local_ip}:5000")
+
+@app.route('/mobile')
+def mobile_interface():
+    """Direct access to mobile interface (your original interface)"""
     local_ip = get_local_ip()
     return render_template('index.html', server_ip=local_ip)
 
+@app.route('/api/status')
+def api_status():
+    """API endpoint for server status"""
+    return jsonify({
+        'status': 'running',
+        'start_time': server_instance['start_time'].isoformat(),
+        'total_connections': server_instance['total_connections'],
+        'current_connections': server_instance['current_connections'],
+        'authenticated_clients': len(authenticated_clients),
+        'screen_share_active': screen_share_active,
+        'pairing_code': config['pairing_code']
+    })
+
+# YOUR EXISTING SOCKETIO HANDLERS - COMPLETELY UNCHANGED
 @socketio.on('move_mouse')
 def handle_move_mouse(data):
     if request.sid not in authenticated_clients:
@@ -268,7 +336,11 @@ def handle_authentication(data):
 
 @socketio.on('connect')
 def handle_connect():
-    logger.info(f'Client connected: {request.sid}')
+    client_info = get_client_info(request)
+    server_instance['total_connections'] += 1
+    server_instance['current_connections'] += 1
+    
+    logger.info(f'Client connected: {request.sid} ({client_info["device_type"]})')
     emit('authentication_required')
     emit('pairing_code', {'code': config['pairing_code']})
 
@@ -278,11 +350,14 @@ def handle_disconnect():
     if request.sid in authenticated_clients:
         authenticated_clients.remove(request.sid)
     screen_share_active = False
+    server_instance['current_connections'] -= 1
     logger.info(f'Client disconnected: {request.sid}')
 
 if __name__ == '__main__':
     local_ip = get_local_ip()
-    logger.info(f" * Running on http://{local_ip}:5000")
-    logger.info(f" * Pairing code: {config['pairing_code']}")
-    logger.info(f" * Password: {config['auth_password']}")
+    logger.info(f"🚀 Server running on http://{local_ip}:5000")
+    logger.info(f"📱 Mobile interface: http://{local_ip}:5000 (auto-detected)")
+    logger.info(f"🖥️  Desktop dashboard: http://{local_ip}:5000 (on computers)")
+    logger.info(f"🔑 Pairing code: {config['pairing_code']}")
+    logger.info(f"🔒 Password: {config['auth_password']}")
     socketio.run(app, host='0.0.0.0', port=5000, debug=False)

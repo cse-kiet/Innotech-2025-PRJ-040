@@ -9,8 +9,6 @@ numpy
 pyperclip
 gevent
 gevent-websocket
-zlib
+qrcode
 Pillow
 pako 
-sounddevice 
-soundfile
