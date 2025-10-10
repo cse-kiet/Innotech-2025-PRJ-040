@@ -20,9 +20,15 @@ import platform
 import qrcode
 from io import BytesIO
 import base64
+from dotenv import load_dotenv
 
 # Import project modules
 from utils.device_detection import get_client_info
+from services.ai_service import AIService
+from services.text_extractor import TextExtractor
+
+# Load environment variables
+load_dotenv()
 
 # Setup logging
 logging.basicConfig(
@@ -39,13 +45,17 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = os.urandom(24)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
-# Initialize controllers (KEEP YOUR EXISTING MOUSE LOGIC)
+# Initialize controllers
 mouse = Controller()
 keyboard = KeyboardController()
 screen_share_active = False
 frame_executor = ThreadPoolExecutor(max_workers=4)
 
-# Configuration (KEEP YOUR EXISTING CONFIG)
+# AI Services - Load API key from .env
+ai_service = AIService(os.getenv('OPENAI_API_KEY'))
+text_extractor = TextExtractor()
+
+# Configuration
 config = {
     'mouse_sensitivity': 2.2,
     'scroll_sensitivity': 1.0,
@@ -55,9 +65,9 @@ config = {
     'video_quality': 80,
     'max_fps': 30,
     'auth_enabled': True,
-    'auth_password': 'admin123',  # Default password
+    'auth_password': 'admin123',
     'pairing_code': hashlib.sha256(os.urandom(32)).hexdigest()[:6],
-    'pairing_code_expiry': time.time() + 3600  # 1 hour expiry
+    'pairing_code_expiry': time.time() + 3600
 }
 
 # Track authenticated clients
@@ -103,10 +113,9 @@ def generate_qr_code(url):
         return None
 
 def generate_frames():
-    """YOUR EXISTING SCREEN CAPTURE FUNCTION - UNCHANGED"""
+    """Screen capture function"""
     with mss() as sct:
         monitor = sct.monitors[1]
-        prev_frame = None
         target_fps = config['max_fps']
         target_width = 1280
         target_height = 720
@@ -171,10 +180,8 @@ def index():
     local_ip = get_local_ip()
     
     if client_info['device_type'] == 'mobile':
-        # Serve your original mobile interface for mobile devices
         return render_template('index.html', server_ip=local_ip)
     else:
-        # Serve desktop dashboard for computers
         qr_code = generate_qr_code(f"http://{local_ip}:5000")
         return render_template('desktop.html', 
                              server_ip=local_ip, 
@@ -183,7 +190,7 @@ def index():
 
 @app.route('/mobile')
 def mobile_interface():
-    """Direct access to mobile interface (your original interface)"""
+    """Direct access to mobile interface"""
     local_ip = get_local_ip()
     return render_template('index.html', server_ip=local_ip)
 
@@ -197,10 +204,64 @@ def api_status():
         'current_connections': server_instance['current_connections'],
         'authenticated_clients': len(authenticated_clients),
         'screen_share_active': screen_share_active,
-        'pairing_code': config['pairing_code']
+        'pairing_code': config['pairing_code'],
+        'ai_configured': ai_service.is_configured()
     })
 
-# YOUR EXISTING SOCKETIO HANDLERS - COMPLETELY UNCHANGED
+@app.route('/api/ai/status')
+def ai_status():
+    """Get AI service status"""
+    return jsonify({
+        'configured': ai_service.is_configured(),
+        'has_api_key': bool(ai_service.api_key)
+    })
+
+@app.route('/api/ai/test-ocr')
+def test_ocr():
+    """Test OCR functionality"""
+    try:
+        success = text_extractor.test_ocr()
+        return jsonify({
+            'success': success,
+            'message': 'OCR test completed' if success else 'OCR test failed'
+        })
+    except Exception as e:
+        logger.error(f"OCR test error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/ai/debug-capture')
+def debug_capture():
+    """Debug endpoint to capture and return screen info"""
+    try:
+        import tempfile
+        import base64
+        
+        # Capture screen
+        image = text_extractor.capture_screen_area()
+        if image is None:
+            return jsonify({'error': 'Failed to capture screen'}), 500
+        
+        # Save temporary image for debugging
+        _, buffer = cv2.imencode('.jpg', image)
+        img_str = base64.b64encode(buffer).decode('utf-8')
+        
+        # Try to extract text
+        text = text_extractor.extract_text_from_image(image)
+        
+        return jsonify({
+            'image_size': f"{image.shape[1]}x{image.shape[0]}",
+            'channels': image.shape[2] if len(image.shape) > 2 else 1,
+            'text_extracted': bool(text),
+            'text_length': len(text) if text else 0,
+            'text_preview': text[:200] + "..." if text and len(text) > 200 else text,
+            'image_data': f"data:image/jpeg;base64,{img_str}" if img_str else None
+        })
+        
+    except Exception as e:
+        logger.error(f"Debug capture error: {e}")
+        return jsonify({'error': str(e)}), 500
+
+# SocketIO Handlers
 @socketio.on('move_mouse')
 def handle_move_mouse(data):
     if request.sid not in authenticated_clients:
@@ -334,6 +395,130 @@ def handle_authentication(data):
         if request.sid in authenticated_clients:
             authenticated_clients.remove(request.sid)
 
+# AI Socket Handlers - FIXED: Added data parameter
+@socketio.on('ai_summarize_page')
+def handle_ai_summarize(data=None):
+    """Summarize current page content"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        # Capture text from screen
+        text = text_extractor.get_page_text()
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen. Try capturing a different area.'
+            })
+            return
+        
+        # Generate summary
+        summary = ai_service.summarize_text(text)
+        
+        emit('ai_response', {
+            'type': 'summary',
+            'summary': summary,
+            'original_text_length': len(text)
+        })
+        
+    except Exception as e:
+        logger.error(f"Page summarization error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Summarization failed: {str(e)}'})
+
+@socketio.on('ai_ask_question')
+def handle_ai_question(data):
+    """Answer question about current page"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        question = data.get('question')
+        if not question:
+            emit('ai_response', {'type': 'error', 'message': 'Question is required'})
+            return
+        
+        # Capture text from screen
+        text = text_extractor.get_page_text()
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen. Capture content first.'
+            })
+            return
+        
+        # Get answer
+        answer = ai_service.answer_question(text, question, request.sid)
+        
+        emit('ai_response', {
+            'type': 'answer',
+            'question': question,
+            'answer': answer,
+            'context_length': len(text)
+        })
+        
+    except Exception as e:
+        logger.error(f"Question answering error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Question answering failed: {str(e)}'})
+
+@socketio.on('ai_analyze_page')
+def handle_ai_analyze(data=None):
+    """Analyze page content"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        # Capture text from screen
+        text = text_extractor.get_page_text()
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen.'
+            })
+            return
+        
+        # Analyze content
+        analysis = ai_service.analyze_page_content(text)
+        
+        emit('ai_response', {
+            'type': 'analysis',
+            'analysis': analysis,
+            'text_sample': text[:500] + '...' if len(text) > 500 else text
+        })
+        
+    except Exception as e:
+        logger.error(f"Page analysis error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Analysis failed: {str(e)}'})
+
+@socketio.on('ai_clear_history')
+def handle_ai_clear_history(data=None):
+    """Clear conversation history"""
+    if request.sid not in authenticated_clients:
+        return
+    
+    try:
+        ai_service.clear_conversation_history(request.sid)
+        emit('ai_response', {'type': 'info', 'message': 'Conversation history cleared'})
+    except Exception as e:
+        logger.error(f"Clear history error: {e}")
+
 @socketio.on('connect')
 def handle_connect():
     client_info = get_client_info(request)
@@ -360,4 +545,5 @@ if __name__ == '__main__':
     logger.info(f"🖥️  Desktop dashboard: http://{local_ip}:5000 (on computers)")
     logger.info(f"🔑 Pairing code: {config['pairing_code']}")
     logger.info(f"🔒 Password: {config['auth_password']}")
+    logger.info(f"🤖 AI Assistant: {'✅ Configured' if ai_service.is_configured() else '❌ Not configured - add OPENAI_API_KEY to .env file'}")
     socketio.run(app, host='0.0.0.0', port=5000, debug=False)

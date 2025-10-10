@@ -12,3 +12,7 @@ gevent-websocket
 qrcode
 Pillow
 pako 
+openai
+pytesseract
+Pillow
+dotenv
