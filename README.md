@@ -111,9 +111,9 @@ python app.py
   <img src="assets\images\mobile_01.jpg" width="30%">
   <img src="assets\images\mobile_02.jpg" width="30%">
   <img src="assets\images\mobile_03.jpg" width="30%">
-  <img src="assets\images\mobile_04.jpg" width="30%">
 </p>
 <p align="center">
+  <img src="assets\images\mobile_04.jpg" width="30%">
   <img src="assets\images\mobile_05.jpg" width="30%">
   <img src="assets\images\mobile_06.jpg" width="30%">
   <img src="assets\images\mobile_07.jpg" width="30%">
