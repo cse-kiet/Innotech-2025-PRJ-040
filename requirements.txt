@@ -16,3 +16,4 @@ openai
 pytesseract
 Pillow
 dotenv
+faiss-cpu

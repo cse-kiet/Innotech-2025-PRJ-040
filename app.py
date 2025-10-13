@@ -51,6 +51,9 @@ keyboard = KeyboardController()
 screen_share_active = False
 frame_executor = ThreadPoolExecutor(max_workers=4)
 
+# Initialize AI Service with vector storage
+ai_service = AIService(os.getenv('OPENAI_API_KEY'), storage_path="ai_storage")
+
 # AI Services - Load API key from .env
 ai_service = AIService(os.getenv('OPENAI_API_KEY'))
 text_extractor = TextExtractor()
@@ -537,6 +540,169 @@ def handle_disconnect():
     screen_share_active = False
     server_instance['current_connections'] -= 1
     logger.info(f'Client disconnected: {request.sid}')
+
+
+# ... existing routes and socket handlers ...
+
+@socketio.on('ai_summarize_page')
+def handle_ai_summarize(data=None):
+    """Summarize current page content with caching"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        # Check if we have cached OCR for this client
+        cached_text, content_hash = ai_service.get_cached_ocr(request.sid)
+        
+        if cached_text:
+            text = cached_text
+            logger.info("Using cached OCR content for summarization")
+        else:
+            # Capture text from screen
+            text = text_extractor.get_page_text()
+            if text:
+                # Cache the OCR result
+                ai_service.cache_ocr_result(request.sid, text)
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen. Try capturing a different area.'
+            })
+            return
+        
+        # Generate summary
+        summary = ai_service.summarize_text(text, client_id=request.sid)
+        
+        emit('ai_response', {
+            'type': 'summary',
+            'summary': summary,
+            'original_text_length': len(text),
+            'used_cache': bool(cached_text)
+        })
+        
+    except Exception as e:
+        logger.error(f"Page summarization error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Summarization failed: {str(e)}'})
+
+@socketio.on('ai_ask_question')
+def handle_ai_question(data):
+    """Answer question about current page with context from vector store"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        question = data.get('question')
+        if not question:
+            emit('ai_response', {'type': 'error', 'message': 'Question is required'})
+            return
+        
+        # Check if we have cached OCR for this client
+        cached_text, content_hash = ai_service.get_cached_ocr(request.sid)
+        
+        if cached_text:
+            text = cached_text
+            logger.info("Using cached OCR content for question answering")
+        else:
+            # Capture text from screen
+            text = text_extractor.get_page_text()
+            if text:
+                # Cache the OCR result
+                ai_service.cache_ocr_result(request.sid, text)
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen. Capture content first.'
+            })
+            return
+        
+        # Get answer with context from vector store
+        answer = ai_service.answer_question(text, question, request.sid)
+        
+        emit('ai_response', {
+            'type': 'answer',
+            'question': question,
+            'answer': answer,
+            'context_length': len(text),
+            'used_cache': bool(cached_text)
+        })
+        
+    except Exception as e:
+        logger.error(f"Question answering error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Question answering failed: {str(e)}'})
+
+@socketio.on('ai_analyze_page')
+def handle_ai_analyze(data=None):
+    """Analyze page content with caching"""
+    if request.sid not in authenticated_clients:
+        emit('ai_response', {'type': 'error', 'message': 'Authentication required'})
+        return
+    
+    try:
+        if not ai_service.is_configured():
+            emit('ai_response', {'type': 'error', 'message': 'OpenAI API key not configured in .env file'})
+            return
+        
+        # Check if we have cached OCR for this client
+        cached_text, content_hash = ai_service.get_cached_ocr(request.sid)
+        
+        if cached_text:
+            text = cached_text
+            logger.info("Using cached OCR content for analysis")
+        else:
+            # Capture text from screen
+            text = text_extractor.get_page_text()
+            if text:
+                # Cache the OCR result
+                ai_service.cache_ocr_result(request.sid, text)
+        
+        if not text:
+            emit('ai_response', {
+                'type': 'error', 
+                'message': 'No readable text found on screen.'
+            })
+            return
+        
+        # Analyze content
+        analysis = ai_service.analyze_page_content(text, request.sid)
+        
+        emit('ai_response', {
+            'type': 'analysis',
+            'analysis': analysis,
+            'text_sample': text[:500] + '...' if len(text) > 500 else text,
+            'used_cache': bool(cached_text)
+        })
+        
+    except Exception as e:
+        logger.error(f"Page analysis error: {e}")
+        emit('ai_response', {'type': 'error', 'message': f'Analysis failed: {str(e)}'})
+
+@socketio.on('ai_get_stats')
+def handle_ai_stats(data=None):
+    """Get AI service statistics"""
+    if request.sid not in authenticated_clients:
+        return
+    
+    try:
+        stats = ai_service.get_conversation_stats(request.sid)
+        emit('ai_response', {
+            'type': 'stats',
+            'stats': stats
+        })
+    except Exception as e:
+        logger.error(f"Stats retrieval error: {e}")
+
 
 if __name__ == '__main__':
     local_ip = get_local_ip()
