@@ -28,26 +28,6 @@ A powerful remote control application that transforms your mobile device into a 
 
 ---
 
-## Architecture
-
-WiFi Mouse Control Architecture
-
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Mobile Client │    │   Flask Server   │    │   Desktop OS    │
-│                 │    │                  │    │                 │
-│  React Interface│◄──►│  SocketIO Server │◄──►│  Mouse/Keyboard │
-│  Touch Controls │    │  AI Services     │    │  Screen Capture │
-│  Screen Display │    │  OCR Engine      │    │  Media Control  │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-                              │
-                      ┌───────┴───────┐
-                      │   AI Backend  │
-                      │   OpenAI API  │
-                      │   Vector DB   │
-                      └───────────────┘
-
----
-
 ## Components Overview
 
 ### Flask Web Server (app.py)
@@ -122,19 +102,22 @@ python app.py
 ## Interface Overview
 
 ### Desktop Dashboard
-![Desktop Dashboard](assets\images\Desktop_img.png)
+<p>
+  <img src="assets\images\Desktop_img.png" width="30%">
+</p>
 
 ### Mobile Remote Interface
-![Mobile Remote Interface]
 <p align="center">
   <img src="assets\images\mobile_01.jpg" width="30%">
   <img src="assets\images\mobile_02.jpg" width="30%">
   <img src="assets\images\mobile_03.jpg" width="30%">
-  <img src="assets\images\mobile_04.jpg" width="30%">
 </p>
 <p align="center">
+  <img src="assets\images\mobile_04.jpg" width="30%">
   <img src="assets\images\mobile_05.jpg" width="30%">
   <img src="assets\images\mobile_06.jpg" width="30%">
+</p>
+<p>
   <img src="assets\images\mobile_07.jpg" width="30%">
 </p>
 
