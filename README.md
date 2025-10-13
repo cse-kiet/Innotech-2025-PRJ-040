@@ -103,14 +103,14 @@ python app.py
 
 ### Desktop Dashboard
 <p align="center">
-  <img src="assets\images\Desktop_img.png" width="30%">
+  <img src="assets\images\Desktop_img.png" width="50%">
 </p>
 
 ### Mobile Remote Interface
 <p align="center">
   <img src="assets\images\mobile_01.jpg" width="30%">
   <img src="assets\images\mobile_02.jpg" width="30%">
-  <img src="assets\images\mobile_03.jpeg" width="30%">
+  <img src="assets\images\mobile_03.jpg" width="30%">
   <img src="assets\images\mobile_04.jpg" width="30%">
 </p>
 <p align="center">
